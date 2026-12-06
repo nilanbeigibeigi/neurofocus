@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NeuroFocus: live EEG brain-state classifier</title>
+<meta name="description" content="A neuroscience + AI demo: simulated EEG, real signal processing, and a machine-learning model that reads focus, relaxation and drowsiness in real time.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Karla:wght@400;500;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#1d2321; --muted:#66706c; --line:#e3e6e4; --bg:#fbfbf9; --card:#fff;
+  --focused:#1f5c57; --relaxed:#4a7fb5; --drowsy:#b5814a;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 Karla,system-ui,sans-serif}
+.wrap{max-width:1120px;margin:0 auto;padding:28px 20px 60px}
+header{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;flex-wrap:wrap;margin-bottom:22px}
+h1{font-family:Newsreader,Georgia,serif;font-weight:600;font-size:40px;line-height:1.05;margin:0}
+h1 span{color:var(--focused)}
+.sub{color:var(--muted);margin:6px 0 0;max-width:620px}
+.tag{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+h2{font-family:Newsreader,Georgia,serif;font-weight:600;font-size:21px;margin:0 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.grid{display:grid;grid-template-columns:2fr 1fr;gap:16px}
+.row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-top:16px}
+@media(max-width:860px){.grid,.row{grid-template-columns:1fr}h1{font-size:32px}}
+.controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.btn{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:8px 15px;font:600 14px Karla,sans-serif;cursor:pointer;color:var(--ink);transition:.15s}
+.btn:hover{border-color:#bbb}
+.btn.on{color:#fff;border-color:transparent}
+.btn[data-s=focused].on{background:var(--focused)} .btn[data-s=relaxed].on{background:var(--relaxed)} .btn[data-s=drowsy].on{background:var(--drowsy)}
+.btn.ghost.on{background:var(--ink)}
+.small{font-size:13px;color:var(--muted)}
+canvas{width:100%;display:block}
+#eeg{height:300px}
+.verdict{display:flex;align-items:baseline;gap:10px;margin:2px 0 14px}
+.verdict b{font-family:Newsreader,Georgia,serif;font-size:34px;font-weight:600;line-height:1}
+.prob{margin:9px 0}
+.prob .l{display:flex;justify-content:space-between;font-size:14px;margin-bottom:4px}
+.bar{height:10px;background:#eef0ef;border-radius:6px;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:6px;transition:width .35s}
+.stat{display:flex;justify-content:space-between;border-top:1px solid var(--line);padding:8px 0;font-size:14px}
+.stat:first-of-type{border-top:0}
+.stat b{font-variant-numeric:tabular-nums}
+#timeline{height:150px}
+#bands{height:170px}
+.legend{display:flex;gap:14px;font-size:13px;color:var(--muted);margin-top:8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.how{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:16px}
+@media(max-width:860px){.how{grid-template-columns:1fr 1fr}}
+.how .n{font-family:Newsreader,serif;font-size:28px;color:var(--focused);line-height:1}
+.how h3{margin:6px 0 4px;font-size:15px}
+.how p{margin:0;font-size:14px;color:var(--muted)}
+footer{margin-top:22px;font-size:13px;color:var(--muted);display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+a{color:var(--focused)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#d33;margin-right:6px;animation:p 1.2s infinite}
+@keyframes p{50%{opacity:.25}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <div class="tag">Neuroscience × AI · by Nilan Beigi</div>
+      <h1>Neuro<span>Focus</span></h1>
+      <p class="sub">A simulated 4-channel EEG streams in real time. Real signal processing turns it into brain-rhythm power, and a machine-learning model reads whether this brain is <b style="color:var(--focused)">focused</b>, <b style="color:var(--relaxed)">relaxed</b> or <b style="color:var(--drowsy)">drowsy</b>.</p>
+    </div>
+    <div class="controls">
+      <span class="small">Put the brain in a state:</span>
+      <button class="btn on" data-s="focused">Focused</button>
+      <button class="btn" data-s="relaxed">Relaxed</button>
+      <button class="btn" data-s="drowsy">Drowsy</button>
+      <button class="btn ghost" id="tour" title="Cycles through the three states">Auto tour</button>
+      <button class="btn ghost" id="newbrain" title="New person: different alpha peak and band strengths">New brain</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <div class="card">
+      <h2><span class="dot"></span>Live EEG <span class="small" id="subj"></span></h2>
+      <canvas id="eeg"></canvas>
+      <div class="small" style="margin-top:6px">Last 6 seconds · 128 samples/s · electrodes along the midline of the scalp, front (Fz) to back (Oz). Big slow bumps on Fz are eye blinks.</div>
+    </div>
+    <div class="card">
+      <div class="tag">Model reads</div>
+      <div class="verdict"><b id="verdict">–</b><span class="small" id="conf"></span></div>
+      <div id="probs"></div>
+      <div style="margin-top:14px">
+        <div class="stat"><span>You set the brain to</span><b id="truth">–</b></div>
+        <div class="stat"><span>Focus score</span><b id="focusScore">–</b></div>
+        <div class="stat"><span>Model accuracy on unseen people</span><b id="acc">–</b></div>
+        <div class="stat"><span>Live agreement this session</span><b id="live">–</b></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="card" style="grid-column:span 2">
+      <h2>What the model believed, last 60 seconds</h2>
+      <canvas id="timeline"></canvas>
+      <div class="legend"><span><i style="background:var(--focused)"></i>focused</span><span><i style="background:var(--relaxed)"></i>relaxed</span><span><i style="background:var(--drowsy)"></i>drowsy</span><span>shaded strip = the state you set</span></div>
+    </div>
+    <div class="card">
+      <h2>Brain rhythms right now</h2>
+      <canvas id="bands"></canvas>
+      <div class="small" style="margin-top:6px">Power per band, averaged over all 4 electrodes (log scale). Watch alpha jump when relaxed, beta rise when focused, theta take over when drowsy.</div>
+    </div>
+  </div>
+
+  <div class="how">
+    <div class="card"><div class="n">1</div><h3>Simulate the brain</h3><p>Each electrode mixes 1/f background noise, bursty oscillations in five bands and eye-blink artifacts. Every "person" has their own alpha peak.</p></div>
+    <div class="card"><div class="n">2</div><h3>Process the signal</h3><p>Every 0.5 s, the last 2 s go through a Welch power spectrum (Hann window, 50% overlap), the same method used in EEG labs.</p></div>
+    <div class="card"><div class="n">3</div><h3>Extract features</h3><p>23 features: log power of delta, theta, alpha, beta and gamma at each electrode, plus the theta/beta ratio and relative alpha.</p></div>
+    <div class="card"><div class="n">4</div><h3>Classify</h3><p>A logistic-regression model trained in Python on 6,400 epochs from 24 synthetic people runs right here in your browser.</p></div>
+  </div>
+
+  <footer>
+    <span>Simulated data only: an educational demo, not a medical device. <a href="https://github.com/nilanbeigibeigi/neurofocus">Code, training pipeline and results on GitHub</a></span>
+    <span><a href="https://nilanbeigibeigi.github.io/Nilan-Portfolio/">Nilan Beigi · Portfolio</a></span>
+  </footer>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
